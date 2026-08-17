@@ -137,7 +137,7 @@ const rowStyle = {
   userSelect: 'none'
 };
 
-const STORAGE_KEY = 'dsh-bgwall-state';
+const LEGACY_KEY = 'dsh-bgwall-state';
 
 return {
   apply(ctx) {
@@ -147,30 +147,32 @@ return {
 
     let disposeCss = null;
     let disposeTheme = null;
+    let currentDir = '';
+    let saveLater = null;
 
     // Persistent background state: lives at plugin scope so it survives the
     // settings panel mounting/unmounting (the panel remounts every time it opens).
     const bg = { image: null, blur: 0, alpha: 0.55, baseOpacity: 0.5, zoom: 100, panX: 50, panY: 50 };
 
-    function saveState() {
-      try {
-        if (bg.image) {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({
-            image: { dataUrl: bg.image.dataUrl, color: bg.image.color },
-            blur: bg.blur, alpha: bg.alpha, baseOpacity: bg.baseOpacity,
-            zoom: bg.zoom, panX: bg.panX, panY: bg.panY
-          }));
-        } else {
-          localStorage.removeItem(STORAGE_KEY);
-        }
-      } catch (e) {
-        console.warn('背景持久化失败（存储不可用或超出配额）：', e && e.message ? e.message : String(e));
-      }
+    function persistState(dir) {
+      if (!dir) return;
+      const state = bg.image ? {
+        image: { dataUrl: bg.image.dataUrl, color: bg.image.color },
+        blur: bg.blur, alpha: bg.alpha, baseOpacity: bg.baseOpacity,
+        zoom: bg.zoom, panX: bg.panX, panY: bg.panY
+      } : null;
+      host.call('saveState', { dir: dir, state: state }).catch(function () {});
     }
 
-    function loadState() {
+    function queueSave() {
+      if (saveLater) saveLater();
+      else persistState(currentDir);
+    }
+
+    // One-time migration from the v7 localStorage persistence.
+    function loadLegacyState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(LEGACY_KEY);
         if (!raw) return null;
         const s = JSON.parse(raw);
         if (!s || !s.image || !s.image.dataUrl || !s.image.color) return null;
@@ -178,6 +180,39 @@ return {
       } catch (e) {
         return null;
       }
+    }
+
+    function clearLegacyState() {
+      try { localStorage.removeItem(LEGACY_KEY); } catch (e) {}
+    }
+
+    function restoreFromState(s) {
+      if (!s || !s.image || !s.image.dataUrl || !s.image.color) return false;
+      bg.image = { dataUrl: s.image.dataUrl, color: s.image.color };
+      if (typeof s.blur === 'number') bg.blur = s.blur;
+      if (typeof s.alpha === 'number') bg.alpha = s.alpha;
+      if (typeof s.baseOpacity === 'number') bg.baseOpacity = s.baseOpacity;
+      if (typeof s.zoom === 'number') bg.zoom = s.zoom;
+      if (typeof s.panX === 'number') bg.panX = s.panX;
+      if (typeof s.panY === 'number') bg.panY = s.panY;
+      applyCss();
+      applyTheme();
+      return true;
+    }
+
+    function tryRestore(dir) {
+      if (!dir) return;
+      host.call('loadState', { dir: dir })
+        .then(function (res) {
+          const s = res && res.state;
+          if (restoreFromState(s)) return;
+          const legacy = loadLegacyState();
+          if (legacy && restoreFromState(legacy)) {
+            persistState(dir);
+            clearLegacyState();
+          }
+        })
+        .catch(function () {});
     }
 
     function applyCss() {
@@ -215,20 +250,35 @@ return {
       if (disposeTheme !== null) { disposeTheme(); disposeTheme = null; }
     }
 
-    // Restore the persisted background as soon as the plugin loads, so it
-    // survives page reloads and platform restarts without opening settings.
+    const timer = ctx.get('timer');
+    if (timer) {
+      const d = timer.debounce(function () { if (currentDir) persistState(currentDir); }, 400);
+      saveLater = d;
+      ctx.effect(function () { return function () { d.dispose(); }; });
+    }
+
+    // Restore from the workspace state file as soon as the plugin loads, so the
+    // background survives page reloads and platform restarts. Waits for the
+    // workspace baseline if it is not loaded yet.
     (function restore() {
-      const s = loadState();
-      if (!s) return;
-      bg.image = { dataUrl: s.image.dataUrl, color: s.image.color };
-      if (typeof s.blur === 'number') bg.blur = s.blur;
-      if (typeof s.alpha === 'number') bg.alpha = s.alpha;
-      if (typeof s.baseOpacity === 'number') bg.baseOpacity = s.baseOpacity;
-      if (typeof s.zoom === 'number') bg.zoom = s.zoom;
-      if (typeof s.panX === 'number') bg.panX = s.panX;
-      if (typeof s.panY === 'number') bg.panY = s.panY;
-      applyCss();
-      applyTheme();
+      const workspaces = ctx.get('workspaces');
+      if (!workspaces || !workspaces.list) return;
+      const snap = workspaces.list.getSnapshot();
+      const p = computeWorkspacePath(snap);
+      if (p) { tryRestore(p); return; }
+      let done = false;
+      let unsub = null;
+      unsub = workspaces.list.subscribe(function () {
+        if (done) return;
+        const s2 = workspaces.list.getSnapshot();
+        const p2 = computeWorkspacePath(s2);
+        if (p2) {
+          done = true;
+          tryRestore(p2);
+          if (unsub) unsub();
+        }
+      });
+      ctx.effect(function () { return function () { if (unsub) unsub(); }; });
     })();
 
     function SettingsPanel(props) {
@@ -251,7 +301,11 @@ return {
       const [browsing, setBrowsing] = React.useState(false);
 
       React.useEffect(function () {
-        if (workspacePath) browseDir(workspacePath);
+        if (workspacePath) {
+          currentDir = workspacePath;
+          browseDir(workspacePath);
+          if (!bg.image) tryRestore(workspacePath);
+        }
       }, [workspacePath]);
 
       const color = image ? image.color : { r: 120, g: 130, b: 150 };
@@ -278,7 +332,7 @@ return {
           setBusy(false);
           applyCss();
           applyTheme();
-          saveState();
+          persistState(workspacePath);
         });
       }
 
@@ -323,19 +377,20 @@ return {
           });
       }
 
-      function setBlurVal(v) { bg.blur = v; setBlur(v); applyCss(); saveState(); }
-      function setAlphaVal(v) { bg.alpha = v; setAlpha(v); applyTheme(); saveState(); }
-      function setBaseOpacityVal(v) { bg.baseOpacity = v; setBaseOpacity(v); applyTheme(); saveState(); }
-      function setZoomVal(v) { bg.zoom = v; setZoom(v); applyCss(); saveState(); }
-      function setPanXVal(v) { bg.panX = v; setPanX(v); applyCss(); saveState(); }
-      function setPanYVal(v) { bg.panY = v; setPanY(v); applyCss(); saveState(); }
+      function setBlurVal(v) { bg.blur = v; setBlur(v); applyCss(); queueSave(); }
+      function setAlphaVal(v) { bg.alpha = v; setAlpha(v); applyTheme(); queueSave(); }
+      function setBaseOpacityVal(v) { bg.baseOpacity = v; setBaseOpacity(v); applyTheme(); queueSave(); }
+      function setZoomVal(v) { bg.zoom = v; setZoom(v); applyCss(); queueSave(); }
+      function setPanXVal(v) { bg.panX = v; setPanX(v); applyCss(); queueSave(); }
+      function setPanYVal(v) { bg.panY = v; setPanY(v); applyCss(); queueSave(); }
 
       function removeBackground() {
         bg.image = null;
         setImage(null);
         applyCss();
         clearTheme();
-        saveState();
+        clearLegacyState();
+        persistState(workspacePath);
       }
 
       const entries = dirView && dirView.entries ? dirView.entries : [];

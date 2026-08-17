@@ -57,5 +57,30 @@ return {
       });
       return { path: path, parent: parentOf(path), entries: entries, truncated: raw.length > 2000 };
     });
+
+    // Persist the background state to a file inside the workspace so it follows
+    // the workspace (survives page reloads, platform restarts, and browser data clears).
+    harness.handle('saveState', async function (args) {
+      const dir = (args && typeof args.dir === 'string') ? args.dir : '';
+      if (!dir) throw new Error('工作区路径为空');
+      const state = (args && Object.prototype.hasOwnProperty.call(args, 'state')) ? args.state : null;
+      const target = await fs.resolve('.dsh-bgwall-state.json', { cwd: dir });
+      await fs.writeText(target, JSON.stringify(state));
+      return { ok: true };
+    });
+
+    harness.handle('loadState', async function (args) {
+      const dir = (args && typeof args.dir === 'string') ? args.dir : '';
+      if (!dir) throw new Error('工作区路径为空');
+      const target = await fs.resolve('.dsh-bgwall-state.json', { cwd: dir });
+      const info = await fs.stat(target, undefined);
+      if (info === undefined) return { state: null };
+      const text = await fs.readText(target, undefined);
+      try {
+        return { state: JSON.parse(text) };
+      } catch (e) {
+        return { state: null };
+      }
+    });
   }
 };

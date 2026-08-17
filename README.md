@@ -47,11 +47,11 @@
 - 主区底色 token `--dsw-alias-bg-base`、侧边栏 token `--dsw-specific-sidebar-fill` 通过 `theme.overrideTokens` 覆盖（同时提供 light/dark 双值）
 - 主色提取在浏览器端用 `Image` + `canvas` 做直方图统计
 - 文件读取在 Host 端用 `fs` 服务完成，转成 base64 data URL 返回
-- 背景图与全部参数保存到浏览器 `localStorage`（key：`dsh-bgwall-state`），插件加载时自动恢复，刷新页面或平台重启后背景不丢失
+- 背景图与全部参数持久化到**工作区文件** `.dsh-bgwall-state.json`（Host 端 `fs` 读写，随工作区走），插件加载时自动恢复，刷新页面或平台重启后背景不丢失
 - 所有副作用都挂在插件 fiber 上，停止/更新时自动还原
 
 ## 注意事项
 
-- 动态插件是临时的、进程内的：代码本体需通过 `cordis_define` 重新加载，但背景配置会持久化到浏览器 `localStorage`，刷新/重启后自动恢复
-- 持久化受浏览器存储配额限制（通常约 5MB），超大图片可能无法持久化（控制台会有警告）
+- 动态插件是临时的、进程内的：代码本体需通过 `cordis_define` 重新加载，但背景配置会持久化到工作区文件 `.dsh-bgwall-state.json`，刷新/重启后自动恢复
+- 状态文件只记录当前背景（图片以 data URL 内嵌），删掉该文件即可清除持久化背景
 - 主区蒙层透明度调得过低时，主区文字对比度会下降，注意平衡
