@@ -1,0 +1,10 @@
+{
+  "name": "背景壁纸 (Background Wallpaper)",
+  "idPrefix": "bgwall",
+  "purpose": "上传背景图作为页面壁纸，可自定义裁剪与虚化程度；侧边栏自动提取图片主色调做半透明毛玻璃效果，并可调节透明度。",
+  "platform": "both",
+  "code": {
+    "host": "host.js",
+    "client": "client.js"
+  }
+}
