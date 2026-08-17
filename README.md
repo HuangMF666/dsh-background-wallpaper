@@ -2,6 +2,12 @@
 
 一个面向 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai) 的**动态 Cordis 插件**：给整个界面加上可自定义的背景壁纸，侧边栏自动提取图片主色调，做成半透明毛玻璃效果。
 
+## 效果预览
+
+![效果预览](./assets/preview.png)
+
+> 上图是示例背景 [`assets/bg1.jpg`](./assets/bg1.jpg) 的渲染效果：背景虚化 + 侧边栏主色玻璃 + 主区半透明蒙层。
+
 ## 功能
 
 - **工作区图片浏览**：直接列出当前工作区里的子目录和图片文件，点击图片即可加载为壁纸
@@ -29,6 +35,9 @@
 ├── host.js        # Host 半部分：文件读取 + 目录浏览的 RPC 处理器
 ├── client.js      # 浏览器半部分：壁纸渲染、主色提取、设置面板 UI
 ├── manifest.json  # cordis_define 的元数据（名称 / 用途 / idPrefix）
+├── assets/
+│   ├── bg1.jpg     # 示例背景图
+│   └── preview.png # 效果预览图
 └── README.md
 ```
 
