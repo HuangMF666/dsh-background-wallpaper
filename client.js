@@ -137,6 +137,8 @@ const rowStyle = {
   userSelect: 'none'
 };
 
+const STORAGE_KEY = 'dsh-bgwall-state';
+
 return {
   apply(ctx) {
     const theme = ctx.get('theme');
@@ -149,6 +151,34 @@ return {
     // Persistent background state: lives at plugin scope so it survives the
     // settings panel mounting/unmounting (the panel remounts every time it opens).
     const bg = { image: null, blur: 0, alpha: 0.55, baseOpacity: 0.5, zoom: 100, panX: 50, panY: 50 };
+
+    function saveState() {
+      try {
+        if (bg.image) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            image: { dataUrl: bg.image.dataUrl, color: bg.image.color },
+            blur: bg.blur, alpha: bg.alpha, baseOpacity: bg.baseOpacity,
+            zoom: bg.zoom, panX: bg.panX, panY: bg.panY
+          }));
+        } else {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+      } catch (e) {
+        console.warn('背景持久化失败（存储不可用或超出配额）：', e && e.message ? e.message : String(e));
+      }
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        const s = JSON.parse(raw);
+        if (!s || !s.image || !s.image.dataUrl || !s.image.color) return null;
+        return s;
+      } catch (e) {
+        return null;
+      }
+    }
 
     function applyCss() {
       if (disposeCss !== null) { disposeCss(); disposeCss = null; }
@@ -184,6 +214,22 @@ return {
     function clearTheme() {
       if (disposeTheme !== null) { disposeTheme(); disposeTheme = null; }
     }
+
+    // Restore the persisted background as soon as the plugin loads, so it
+    // survives page reloads and platform restarts without opening settings.
+    (function restore() {
+      const s = loadState();
+      if (!s) return;
+      bg.image = { dataUrl: s.image.dataUrl, color: s.image.color };
+      if (typeof s.blur === 'number') bg.blur = s.blur;
+      if (typeof s.alpha === 'number') bg.alpha = s.alpha;
+      if (typeof s.baseOpacity === 'number') bg.baseOpacity = s.baseOpacity;
+      if (typeof s.zoom === 'number') bg.zoom = s.zoom;
+      if (typeof s.panX === 'number') bg.panX = s.panX;
+      if (typeof s.panY === 'number') bg.panY = s.panY;
+      applyCss();
+      applyTheme();
+    })();
 
     function SettingsPanel(props) {
       const useWorkspaces = (props && props.useWorkspaces) ? props.useWorkspaces : function () { return null; };
@@ -232,6 +278,7 @@ return {
           setBusy(false);
           applyCss();
           applyTheme();
+          saveState();
         });
       }
 
@@ -276,18 +323,19 @@ return {
           });
       }
 
-      function setBlurVal(v) { bg.blur = v; setBlur(v); applyCss(); }
-      function setAlphaVal(v) { bg.alpha = v; setAlpha(v); applyTheme(); }
-      function setBaseOpacityVal(v) { bg.baseOpacity = v; setBaseOpacity(v); applyTheme(); }
-      function setZoomVal(v) { bg.zoom = v; setZoom(v); applyCss(); }
-      function setPanXVal(v) { bg.panX = v; setPanX(v); applyCss(); }
-      function setPanYVal(v) { bg.panY = v; setPanY(v); applyCss(); }
+      function setBlurVal(v) { bg.blur = v; setBlur(v); applyCss(); saveState(); }
+      function setAlphaVal(v) { bg.alpha = v; setAlpha(v); applyTheme(); saveState(); }
+      function setBaseOpacityVal(v) { bg.baseOpacity = v; setBaseOpacity(v); applyTheme(); saveState(); }
+      function setZoomVal(v) { bg.zoom = v; setZoom(v); applyCss(); saveState(); }
+      function setPanXVal(v) { bg.panX = v; setPanX(v); applyCss(); saveState(); }
+      function setPanYVal(v) { bg.panY = v; setPanY(v); applyCss(); saveState(); }
 
       function removeBackground() {
         bg.image = null;
         setImage(null);
         applyCss();
         clearTheme();
+        saveState();
       }
 
       const entries = dirView && dirView.entries ? dirView.entries : [];
